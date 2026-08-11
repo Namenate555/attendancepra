@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ระบบเช็คชื่อเข้าเรียน</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  :root{--bg:#f4f6fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--brand:#2563eb;
+        --brand-dark:#1d4ed8;--ok:#16a34a;--bad:#dc2626;--line:#e5e7eb;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI","Sarabun",system-ui,sans-serif;background:var(--bg);color:var(--ink);
+       -webkit-tap-highlight-color:transparent}
+  .wrap{max-width:760px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:8px 0 2px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+  .tabs{display:flex;gap:8px;margin-bottom:16px}
+  .tab{flex:1;padding:12px;border:1px solid var(--line);background:var(--card);border-radius:12px;
+       text-align:center;font-weight:600;cursor:pointer;color:var(--muted)}
+  .tab.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px;
+        box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff}
+  input:focus,select:focus{outline:2px solid var(--brand);border-color:var(--brand)}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;
+         background:var(--brand);color:#fff;margin-top:14px}
+  button:active{background:var(--brand-dark)}button:disabled{opacity:.5}
+  button.ghost{background:#eef2ff;color:var(--brand)}
+  button.danger{background:#fee2e2;color:var(--bad)}
+  button.sm{width:auto;padding:9px 14px;margin:0;font-size:14px}
+  .msg{padding:12px;border-radius:10px;font-size:14px;margin-top:12px;display:none}
+  .msg.ok{display:block;background:#dcfce7;color:#166534}
+  .msg.bad{display:block;background:#fee2e2;color:#991b1b}
+  .msg.info{display:block;background:#dbeafe;color:#1e40af}
+  .qrbox{text-align:center;padding:8px}
+  #qrcode{display:inline-block;padding:12px;background:#fff;border-radius:12px}
+  .token{font-family:monospace;font-size:34px;font-weight:800;letter-spacing:6px;color:var(--brand);margin:8px 0}
+  .count{font-size:14px;color:var(--muted)}
+  .stat{display:flex;gap:10px;margin:12px 0}
+  .stat div{flex:1;text-align:center;background:#f9fafb;border-radius:10px;padding:10px}
+  .stat b{display:block;font-size:22px}.stat .g{color:var(--ok)}.stat .r{color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--muted);font-weight:600;position:sticky;top:0;background:#fff}
+  .scroll{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+  .hide{display:none}
+  .setup{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px;font-size:13px;margin-bottom:14px}
+  .cam{width:100%;max-width:320px;border-radius:12px;background:#000;display:block;margin:6px auto}
+  .thumb{width:90px;height:90px;object-fit:cover;border-radius:10px;border:2px solid var(--ok)}
+  .chk{display:flex;align-items:center;gap:8px;margin-top:12px}
+  .chk input{width:auto}
+  details{margin-top:12px;border:1px dashed var(--line);border-radius:10px;padding:10px}
+  summary{cursor:pointer;font-weight:600;color:var(--brand)}
+  a.photo{color:var(--brand);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ระบบเช็คชื่อเข้าเรียน · GPS + QR</h1>
+  <div class="sub">สาขาจุลชีววิทยา คณะวิทยาศาสตร์ มหาวิทยาลัยบูรพา</div>
+
+  <div class="setup" id="setupBox">
+    ⚙️ <b>ตั้งค่าครั้งแรก:</b> วาง URL ของ Web App (ลงท้าย /exec)
+    <input id="apiUrl" placeholder="https://script.google.com/macros/s/..../exec" style="margin-top:8px">
+    <div class="row">
+      <button class="ghost" onclick="saveApi()">บันทึก URL</button>
+      <button class="ghost" onclick="testConn()">🔌 ทดสอบการเชื่อมต่อ</button>
+    </div>
+    <div class="msg" id="apiMsg"></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" id="tabS" onclick="switchTab('student')">👩‍🎓 นิสิต</div>
+    <div class="tab" id="tabT" onclick="switchTab('teacher')">👨‍🏫 อาจารย์</div>
+  </div>
+
+  <!-- ============ ฝั่งนิสิต ============ -->
+  <div id="student">
+    <div class="card">
+      <label>รหัสคาบเรียน</label>
+      <input id="sSession" placeholder="กรอกรหัส หรือสแกน QR" style="text-transform:uppercase">
+      <div class="hint" id="sInfo"></div>
+
+      <label>QR Code / รหัสยืนยัน</label>
+      <input id="sToken" placeholder="รหัส 6 หลักใต้ QR" style="text-transform:uppercase">
+
+      <label>รหัสนิสิต</label>
+      <input id="sId" inputmode="numeric" placeholder="เช่น 67030035">
+      <label>ชื่อ-นามสกุล</label>
+      <input id="sName" placeholder="เช่น นางสาว ... / นาย ...">
+
+      <!-- ถ่ายรูปยืนยันตัวตน -->
+      <div id="photoBox">
+        <label>รูปยืนยันตัวตน (เซลฟี่)</label>
+        <video id="cam" class="cam hide" playsinline></video>
+        <canvas id="canvas" class="hide"></canvas>
+        <div id="photoPreview" style="text-align:center"></div>
+        <div class="row">
+          <button type="button" class="ghost" id="camBtn" onclick="openCamera()">📷 เปิดกล้อง</button>
+          <button type="button" class="ghost hide" id="shotBtn" onclick="capturePhoto()">📸 ถ่ายรูป</button>
+          <button type="button" class="ghost hide" id="retakeBtn" onclick="openCamera()">↺ ถ่ายใหม่</button>
+        </div>
+        <input type="file" id="fileFallback" accept="image/*" capture="user" class="hide" onchange="fromFile(this)">
+      </div>
+
+      <button id="sBtn" onclick="checkIn()">📍 เช็คชื่อ (ระบุตำแหน่ง GPS)</button>
+      <div class="msg" id="sMsg"></div>
+    </div>
+  </div>
+
+  <!-- ============ ฝั่งอาจารย์ ============ -->
+  <div id="teacher" class="hide">
+    <div class="card" id="tLogin">
+      <label>รหัสเฉพาะของอาจารย์</label>
+      <input id="tCode" type="password" placeholder="รหัสอาจารย์">
+      <button onclick="teacherLogin()">เข้าสู่ระบบ</button>
+      <div class="msg" id="tLoginMsg"></div>
+    </div>
+
+    <div class="card hide" id="tCreate">
+      <b>เปิดคาบเรียนใหม่</b>
+
+      <label>เลือกรายวิชาที่บันทึกไว้</label>
+      <select id="courseSel" onchange="applyCourse()"><option value="">— เลือก / หรือกรอกเอง —</option></select>
+
+      <div class="row">
+        <div><label>รายวิชา</label><input id="cSubject" placeholder="ชื่อวิชา"></div>
+        <div><label>กลุ่ม</label><input id="cGroup" placeholder="เช่น 1"></div>
+      </div>
+      <label>ชีตรายชื่อ (สำหรับนับ absent)</label>
+      <input id="cRoster" value="เช็คชื่อ">
+      <div class="row">
+        <div><label>วันที่</label><input id="cDate" type="date"></div>
+        <div><label>รัศมี (ม.)</label><input id="cRadius" type="number" value="500"></div>
+        <div><label>QR หมุนทุก (นาที)</label><input id="cInterval" type="number" value="5"></div>
+      </div>
+      <div class="chk"><input type="checkbox" id="cPhoto" checked><label style="margin:0">บังคับถ่ายรูปยืนยันตัวตน</label></div>
+
+      <button onclick="createSession()">🟢 เริ่มคาบเรียน (บันทึกตำแหน่งเครื่องอาจารย์)</button>
+      <div class="msg" id="cMsg"></div>
+
+      <details>
+        <summary>➕ จัดการรายวิชา (เพิ่มวิชา + ชีตรายชื่อแยก)</summary>
+        <div class="hint">แต่ละวิชาให้สร้างชีตรายชื่อแยกในไฟล์ (คอลัมน์ B=รหัสนิสิต, C=ชื่อ เหมือนชีต "เช็คชื่อ") แล้วผูกที่นี่</div>
+        <div class="row">
+          <div><label>รายวิชา</label><input id="nSubject"></div>
+          <div><label>กลุ่ม</label><input id="nGroup"></div>
+        </div>
+        <div class="row">
+          <div><label>ชื่อชีตรายชื่อ</label><input id="nRoster"></div>
+          <div><label>รหัสวิชา</label><input id="nCode"></div>
+        </div>
+        <button class="ghost" onclick="addCourse()">บันทึกรายวิชา</button>
+        <div class="msg" id="nMsg"></div>
+      </details>
+    </div>
+
+    <div class="card hide" id="tPanel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><b id="pTitle"></b><div class="hint" id="pMeta"></div></div>
+        <button class="danger sm" onclick="toggleActive()" id="pToggle">ปิดรับ</button>
+      </div>
+
+      <div class="qrbox">
+        <div class="hint">ให้นิสิตสแกน QR นี้ (หมุนอัตโนมัติ)</div>
+        <div id="qrcode"></div>
+        <div class="token" id="pToken">------</div>
+        <div class="count" id="pCount"></div>
+        <div class="hint">รหัสคาบเรียน: <b id="pSid"></b></div>
+      </div>
+
+      <div class="stat">
+        <div><b id="stTotal">0</b>ทั้งหมด</div>
+        <div><b class="g" id="stPresent">0</b>มาเรียน</div>
+        <div><b class="r" id="stAbsent">0</b>ขาด</div>
+      </div>
+
+      <div class="row">
+        <button class="ghost" onclick="refreshData()">🔄 รีเฟรช</button>
+        <button class="ghost" onclick="downloadCSV()">⬇️ ดาวน์โหลด CSV</button>
+      </div>
+
+      <div style="margin-top:14px"><b>รายชื่อที่เช็คแล้ว (present)</b></div>
+      <div class="scroll">
+        <table><thead><tr><th>#</th><th>รหัส</th><th>ชื่อ</th><th>เวลา</th><th>ระยะ</th><th>รูป</th></tr></thead>
+        <tbody id="presentBody"></tbody></table>
+      </div>
+
+      <div style="margin-top:14px"><b>รายชื่อที่ยังไม่เช็ค (absent)</b> <span class="hint">— กด 🔓 เพื่อปลดล็อกเครื่องให้เช็คชื่อได้กรณีใช้เครื่องร่วมกัน</span></div>
+      <div class="scroll">
+        <table><thead><tr><th>#</th><th>รหัส</th><th>ชื่อ</th><th>ปลดล็อก</th></tr></thead>
+        <tbody id="absentBody"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// ▼▼▼ วาง URL ของ Web App (ลงท้าย /exec) ระหว่างเครื่องหมายคำพูดด้านล่างนี้ครั้งเดียว ▼▼▼
+// เมื่อใส่แล้ว กล่องให้กรอก URL จะหายไป และนิสิตเช็คชื่อได้เลยโดยไม่ต้องกรอกอะไรเพิ่ม
+var API = "";
+// ตัวอย่าง:  var API = "https://script.google.com/macros/s/AKfycbx....../exec";
+// ============================================================
+var requirePhoto = true, photoData = null, stream = null;
+
+// รหัสอุปกรณ์ถาวรของเครื่องนิสิต (ใช้ล็อก 1 เครื่อง = 1 คน/คาบ)
+function getDeviceId(){
+  try{
+    var k='attn_device_id', v=localStorage.getItem(k);
+    if(!v){ v='D'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); localStorage.setItem(k,v); }
+    return v;
+  }catch(e){ return ''; }   // โหมดไม่ระบุตัวตน/บล็อก storage → ไม่ล็อกเครื่อง
+}
+
+function initApi(){
+  if(API){ document.getElementById('apiUrl').value=API; document.getElementById('setupBox').classList.add('hide'); }
+}
+function saveApi(){ API=document.getElementById('apiUrl').value.trim();
+  if(!API){ show('apiMsg','bad','กรุณาวาง URL'); return; }
+  if(API.slice(-5)!=='/exec'){ show('apiMsg','bad','URL ต้องลงท้ายด้วย /exec (ห้ามใช้ /dev)'); return; }
+  show('apiMsg','info','บันทึกแล้ว — กำลังทดสอบการเชื่อมต่อ...'); testConn(); }
+
+// แปลงคำตอบให้เป็น JSON พร้อมตรวจจับกรณีเชื่อมต่อไม่ติด/ตั้งค่า Deploy ผิด
+async function readJson_(res){
+  var text = await res.text();
+  try { return JSON.parse(text); }
+  catch(e){
+    if(/<html|accounts\.google|ServiceLogin|Sign in/i.test(text))
+      throw 'API ตอบกลับเป็นหน้า "เข้าสู่ระบบ" ของ Google แทนข้อมูล → ตอน Deploy ต้องตั้ง Who has access = "Anyone" (ไม่ใช่ Anyone with Google account) และใช้ URL /exec';
+    if(/Script function not found|not found|Error/i.test(text))
+      throw 'API แจ้ง error → ตรวจสอบว่า Deploy เวอร์ชันใหม่แล้ว และวาง URL /exec ถูกต้อง';
+    throw 'อ่านคำตอบจาก API ไม่ได้: ' + text.slice(0,140);
+  }
+}
+async function apiGet(p){
+  if(!API) throw 'ยังไม่ได้ตั้งค่า URL ของ API';
+  var u=API+(API.indexOf('?')>=0?'&':'?')+new URLSearchParams(p).toString();
+  var res;
+  try{ res=await fetch(u); }
+  catch(e){ throw 'เชื่อมต่อ API ไม่ได้ (network/CORS): '+e.message+' — ตรวจสอบ URL และการ Deploy'; }
+  return await readJson_(res);
+}
+async function apiPost(p){
+  if(!API) throw 'ยังไม่ได้ตั้งค่า URL ของ API';
+  var res;
+  try{ res=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)}); }
+  catch(e){ throw 'เชื่อมต่อ API ไม่ได้ (network/CORS): '+e.message+' — ตรวจสอบ URL และการ Deploy'; }
+  return await readJson_(res);
+}
+async function testConn(){
+  try{
+    if(!API) API=document.getElementById('apiUrl').value.trim();
+    var d=await apiGet({action:'ping'});
+    if(d && d.ok){ show('apiMsg','ok','✓ เชื่อมต่อสำเร็จ ('+d.msg+') — พร้อมใช้งาน'); }
+    else{ show('apiMsg','bad','เชื่อมต่อได้แต่ API ตอบผิดปกติ'); }
+  }catch(e){ show('apiMsg','bad',String(e)); }
+}
+function getGPS(){ return new Promise(function(res,rej){
+  if(!navigator.geolocation) return rej('อุปกรณ์นี้ไม่รองรับ GPS');
+  navigator.geolocation.getCurrentPosition(
+    function(p){res({lat:p.coords.latitude,lng:p.coords.longitude});},
+    function(e){rej('เข้าถึงตำแหน่งไม่ได้: '+e.message+' (โปรดอนุญาต Location)');},
+    {enableHighAccuracy:true,timeout:15000,maximumAge:0}); }); }
+function show(id,t,x){ var m=document.getElementById(id); m.className='msg '+t; m.textContent=x; }
+
+function switchTab(w){ var isS=w==='student';
+  document.getElementById('student').classList.toggle('hide',!isS);
+  document.getElementById('teacher').classList.toggle('hide',isS);
+  document.getElementById('tabS').classList.toggle('active',isS);
+  document.getElementById('tabT').classList.toggle('active',!isS); }
+
+// ---------- กล้อง ----------
+async function openCamera(){
+  photoData=null; document.getElementById('photoPreview').innerHTML='';
+  var v=document.getElementById('cam');
+  try{
+    if(stream) stream.getTracks().forEach(function(t){t.stop();});
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+    v.srcObject=stream; await v.play(); v.classList.remove('hide');
+    document.getElementById('camBtn').classList.add('hide');
+    document.getElementById('shotBtn').classList.remove('hide');
+    document.getElementById('retakeBtn').classList.add('hide');
+  }catch(e){
+    // fallback: เปิดกล้องผ่าน input file
+    document.getElementById('fileFallback').click();
+  }
+}
+function stopCamera(){ if(stream){stream.getTracks().forEach(function(t){t.stop();});stream=null;}
+  document.getElementById('cam').classList.add('hide'); }
+function capturePhoto(){
+  var v=document.getElementById('cam'), c=document.getElementById('canvas');
+  var w=640, h=Math.round(v.videoHeight*(640/v.videoWidth));
+  c.width=w; c.height=h; c.getContext('2d').drawImage(v,0,0,w,h);
+  photoData=c.toDataURL('image/jpeg',0.7);
+  stopCamera();
+  document.getElementById('photoPreview').innerHTML='<img class="thumb" src="'+photoData+'">';
+  document.getElementById('shotBtn').classList.add('hide');
+  document.getElementById('camBtn').classList.add('hide');
+  document.getElementById('retakeBtn').classList.remove('hide');
+}
+function fromFile(inp){
+  var f=inp.files[0]; if(!f) return;
+  var r=new FileReader();
+  r.onload=function(){ var img=new Image(); img.onload=function(){
+    var c=document.getElementById('canvas'); var w=640,h=Math.round(img.height*(640/img.width));
+    c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);
+    photoData=c.toDataURL('image/jpeg',0.7);
+    document.getElementById('photoPreview').innerHTML='<img class="thumb" src="'+photoData+'">';
+    document.getElementById('camBtn').classList.add('hide');
+    document.getElementById('retakeBtn').classList.remove('hide');
+  }; img.src=r.result; };
+  r.readAsDataURL(f);
+}
+
+// ---------- นิสิต ----------
+async function loadSessionInfo(){
+  var sid=document.getElementById('sSession').value.trim().toUpperCase();
+  if(sid.length<6||!API) return;
+  try{ var d=await apiGet({action:'studentConfig',session:sid});
+    if(d.ok){
+      requirePhoto=d.requirePhoto;
+      document.getElementById('photoBox').classList.toggle('hide',!requirePhoto);
+      document.getElementById('sInfo').textContent='📘 '+d.subject+(d.group?(' กลุ่ม '+d.group):'')+' · '+d.date+(d.active?'':' (ปิดรับแล้ว)');
+    } else { document.getElementById('sInfo').textContent=d.error; }
+  }catch(e){}
+}
+async function checkIn(){
+  if(!API){show('sMsg','bad','ยังไม่ได้ตั้งค่า URL');return;}
+  var btn=document.getElementById('sBtn'); btn.disabled=true;
+  try{
+    var payload={type:'checkIn',
+      session:document.getElementById('sSession').value.trim().toUpperCase(),
+      token:document.getElementById('sToken').value.trim().toUpperCase(),
+      studentId:document.getElementById('sId').value.trim(),
+      name:document.getElementById('sName').value.trim(),
+      deviceId:getDeviceId()};
+    if(!payload.session||!payload.token||!payload.studentId||!payload.name){
+      show('sMsg','bad','กรุณากรอกข้อมูลให้ครบทุกช่อง'); btn.disabled=false; return; }
+    if(requirePhoto && !photoData){
+      show('sMsg','bad','กรุณาถ่ายรูปยืนยันตัวตนก่อน'); btn.disabled=false; return; }
+    if(photoData) payload.photo=photoData;
+    show('sMsg','info','กำลังระบุตำแหน่ง GPS...');
+    var g=await getGPS(); payload.lat=g.lat; payload.lng=g.lng;
+    show('sMsg','info','กำลังส่งข้อมูล...');
+    var d=await apiPost(payload);
+    if(d.ok){ show('sMsg','ok',d.message||'เช็คชื่อสำเร็จ'); }
+    else{ show('sMsg','bad',d.error||'เกิดข้อผิดพลาด'); }
+  }catch(e){ show('sMsg','bad',String(e)); }
+  btn.disabled=false;
+}
+
+// ---------- อาจารย์ ----------
+var TCODE="",SESSION=null,tokenTimer=null,countTimer=null,dataTimer=null,expiresIn=0,COURSES=[];
+
+async function teacherLogin(){
+  if(!API){show('tLoginMsg','bad','ยังไม่ได้ตั้งค่า URL — ไปตั้งที่กล่อง ⚙️ ด้านบนก่อน');return;}
+  TCODE=document.getElementById('tCode').value.trim();
+  if(!TCODE){show('tLoginMsg','bad','กรุณากรอกรหัสอาจารย์');return;}
+  show('tLoginMsg','info','กำลังเข้าสู่ระบบ...');
+  try{
+    var d=await apiGet({action:'listSessions',code:TCODE});
+    if(!d.ok){show('tLoginMsg','bad',d.error);return;}
+    document.getElementById('tLogin').classList.add('hide');
+    document.getElementById('tCreate').classList.remove('hide');
+    document.getElementById('cDate').value=new Date().toISOString().slice(0,10);
+    loadCourses();
+  }catch(e){ show('tLoginMsg','bad',String(e)); }
+}
+async function loadCourses(){
+  var d; try{ d=await apiGet({action:'listCourses',code:TCODE}); }catch(e){ return; }
+  if(!d.ok) return;
+  COURSES=d.courses;
+  var sel=document.getElementById('courseSel');
+  sel.innerHTML='<option value="">— เลือก / หรือกรอกเอง —</option>';
+  COURSES.forEach(function(c,i){
+    sel.innerHTML+='<option value="'+i+'">'+c.subject+(c.group?(' กลุ่ม '+c.group):'')+(c.courseCode?(' ['+c.courseCode+']'):'')+'</option>';
+  });
+}
+function applyCourse(){
+  var i=document.getElementById('courseSel').value; if(i==='') return;
+  var c=COURSES[i];
+  document.getElementById('cSubject').value=c.subject;
+  document.getElementById('cGroup').value=c.group||'';
+  document.getElementById('cRoster').value=c.rosterSheet||'เช็คชื่อ';
+}
+async function addCourse(){
+  try{
+    var d=await apiPost({type:'addCourse',code:TCODE,
+      subject:document.getElementById('nSubject').value.trim(),
+      group:document.getElementById('nGroup').value.trim(),
+      rosterSheet:document.getElementById('nRoster').value.trim(),
+      courseCode:document.getElementById('nCode').value.trim()});
+    if(d.ok){ show('nMsg','ok','บันทึกรายวิชาแล้ว'); loadCourses();
+      ['nSubject','nGroup','nRoster','nCode'].forEach(function(id){document.getElementById(id).value='';}); }
+    else{ show('nMsg','bad',d.error); }
+  }catch(e){ show('nMsg','bad',String(e)); }
+}
+
+async function createSession(){
+  show('cMsg','info','กำลังระบุตำแหน่งเครื่องอาจารย์...');
+  try{
+    var g=await getGPS();
+    var d=await apiPost({type:'createSession',code:TCODE,
+      subject:document.getElementById('cSubject').value.trim(),
+      group:document.getElementById('cGroup').value.trim(),
+      date:document.getElementById('cDate').value,
+      radius:Number(document.getElementById('cRadius').value),
+      intervalMin:Number(document.getElementById('cInterval').value),
+      rosterSheet:document.getElementById('cRoster').value.trim(),
+      requirePhoto:document.getElementById('cPhoto').checked,
+      anchorLat:g.lat,anchorLng:g.lng});
+    if(!d.ok){show('cMsg','bad',d.error);return;}
+    SESSION=d.session;
+    document.getElementById('tCreate').classList.add('hide');
+    document.getElementById('tPanel').classList.remove('hide');
+    startPanel();
+  }catch(e){show('cMsg','bad',String(e));}
+}
+
+function startPanel(){
+  document.getElementById('pTitle').textContent=SESSION.subject+(SESSION.group?(' กลุ่ม '+SESSION.group):'');
+  document.getElementById('pMeta').textContent='วันที่ '+SESSION.date+' · รัศมี '+SESSION.radius+' ม. · QR หมุนทุก '+SESSION.intervalMin+' นาที'+(SESSION.requirePhoto?' · ต้องถ่ายรูป':'');
+  document.getElementById('pSid').textContent=SESSION.sessionId;
+  refreshToken(); refreshData();
+  if(tokenTimer)clearInterval(tokenTimer); tokenTimer=setInterval(refreshToken,10000);
+  if(countTimer)clearInterval(countTimer);
+  countTimer=setInterval(function(){expiresIn--;if(expiresIn<0)expiresIn=0;
+    document.getElementById('pCount').textContent='QR ใหม่ในอีก '+expiresIn+' วินาที';},1000);
+  if(dataTimer)clearInterval(dataTimer); dataTimer=setInterval(refreshData,12000);
+}
+async function refreshToken(){
+  var d=await apiGet({action:'currentToken',code:TCODE,session:SESSION.sessionId}); if(!d.ok)return;
+  document.getElementById('pToken').textContent=d.token; expiresIn=d.expiresInSec;
+  var link=location.origin+location.pathname+'?session='+SESSION.sessionId+'&token='+d.token;
+  var box=document.getElementById('qrcode'); box.innerHTML=''; new QRCode(box,{text:link,width:200,height:200});
+}
+async function refreshData(){
+  var d=await apiGet({action:'teacherData',code:TCODE,session:SESSION.sessionId}); if(!d.ok)return;
+  document.getElementById('stTotal').textContent=d.summary.total;
+  document.getElementById('stPresent').textContent=d.summary.present;
+  document.getElementById('stAbsent').textContent=d.summary.absent;
+  document.getElementById('pToggle').textContent=d.session.active?'ปิดรับ':'เปิดรับ';
+  var pb=document.getElementById('presentBody'); pb.innerHTML='';
+  d.present.forEach(function(r,i){
+    var photo=r.photo&&r.photo.indexOf('http')===0?'<a class="photo" href="'+r.photo+'" target="_blank">📷 ดู</a>':'-';
+    pb.innerHTML+='<tr><td>'+(i+1)+'</td><td>'+r.studentId+'</td><td>'+r.name+'</td><td>'+r.time+'</td><td>'+r.distance+' ม.</td><td>'+photo+'</td></tr>';
+  });
+  var ab=document.getElementById('absentBody'); ab.innerHTML='';
+  var unlocked=d.unlocked||[];
+  d.absent.forEach(function(r,i){
+    var cell = unlocked.indexOf(String(r.studentId))>=0
+      ? '<span style="color:#16a34a;font-size:12px">✓ ปลดล็อกแล้ว</span>'
+      : '<button class="ghost sm" onclick="unlockStudent(\''+r.studentId+'\')">🔓 ปลดล็อก</button>';
+    ab.innerHTML+='<tr><td>'+(i+1)+'</td><td>'+r.studentId+'</td><td>'+r.name+'</td><td>'+cell+'</td></tr>';
+  });
+  window._present=d.present; window._session=d.session;
+}
+async function unlockStudent(sid){
+  try{
+    var d=await apiPost({type:'unlockStudent',code:TCODE,session:SESSION.sessionId,studentId:sid});
+    if(d.ok){ refreshData(); }
+    else{ alert(d.error||'ปลดล็อกไม่สำเร็จ'); }
+  }catch(e){ alert(String(e)); }
+}
+async function toggleActive(){
+  var newState=document.getElementById('pToggle').textContent==='เปิดรับ';
+  await apiPost({type:'toggleActive',code:TCODE,session:SESSION.sessionId,active:newState}); refreshData();
+}
+function downloadCSV(){
+  var rows=window._present||[], s=window._session||SESSION;
+  var lines=['วันที่,เวลา,รหัสนิสิต,ชื่อ-นามสกุล,ระยะห่าง(ม.),สถานะ,ลิงก์รูป'];
+  rows.forEach(function(r){ lines.push([r.date,r.time,r.studentId,'"'+r.name+'"',r.distance,'present',r.photo||''].join(',')); });
+  var blob=new Blob(["\uFEFF"+lines.join('\n')],{type:'text/csv;charset=utf-8;'});
+  var a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='เช็คชื่อ_'+(s.subject||'')+'_'+(s.date||'')+'.csv'; a.click();
+}
+
+// ---------- เริ่มต้น ----------
+(function(){
+  initApi();
+  var q=new URLSearchParams(location.search);
+  if(q.get('session')){
+    document.getElementById('sSession').value=q.get('session');
+    if(q.get('token')) document.getElementById('sToken').value=q.get('token');
+    switchTab('student'); setTimeout(loadSessionInfo,300);
+  }
+  document.getElementById('sSession').addEventListener('blur',loadSessionInfo);
+})();
+</script>
+</body>
+</html>
